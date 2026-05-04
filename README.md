@@ -50,7 +50,41 @@ Add as the user that owns the project:
 
 Without this, no scheduled jobs run (backups, low-stock alerts, monthly digest, recurring expenses, loan reminders, lead followups, quotation expiry, audit-log purge — see `php artisan schedule:list`).
 
-### 4. Web-server document root
+### 4. Queue worker (REQUIRED)
+
+`QUEUE_CONNECTION=database`, so emails (notifications, invoice reminders, monthly digest, etc.) sit in the `jobs` table until a worker picks them up. Without a daemonised worker, **mail will never go out**.
+
+Use systemd (Linux) — file `/etc/systemd/system/inteki-queue.service`:
+
+```ini
+[Unit]
+Description=Inteki Central OS queue worker
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+Restart=always
+RestartSec=5
+WorkingDirectory=/var/www/inteki-central-os
+ExecStart=/usr/bin/php artisan queue:work --queue=default --sleep=3 --tries=3 --max-time=3600
+StandardOutput=append:/var/log/inteki-queue.log
+StandardError=append:/var/log/inteki-queue.log
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now inteki-queue
+```
+
+After every deploy: `sudo systemctl restart inteki-queue` (so the worker reloads new code).
+
+For Windows/XAMPP dev, run `php artisan queue:work` in a terminal — `composer dev` already does this.
+
+### 5. Web-server document root
 
 Point the web root at **`public/`** (never the project root — it would expose `.env`).
 
@@ -72,14 +106,37 @@ server {
 }
 ```
 
-### 5. WhatsApp + SMS configuration (post-deploy, in the UI)
+### 6. WhatsApp + SMS configuration (post-deploy, in the UI)
 
 1. Sign in as the Inteki Admin (your real account; the demo `*@inteki.test` users are only seeded outside production).
-2. **Settings → WhatsApp** — paste the Meta Cloud API token, `phone_number_id`, **app_secret** (required: webhook signature is now verified), `verify_token`, pick the inbound brand. Toggle "Enable real outbound delivery" + "Enable WhatsApp bot".
+2. **Settings → WhatsApp** — paste the Meta Cloud API token, `phone_number_id`, **app_secret** (required: webhook signature is verified), `verify_token`, pick the inbound brand. Toggle "Enable real outbound delivery" + "Enable WhatsApp bot".
 3. In Meta App dashboard → Webhooks: callback URL = `https://your-domain/webhooks/whatsapp`, verify token = the value above.
-4. **Settings → NextSMS** — paste API username/password.
+4. **Settings → NextSMS** — paste API username/password **and a `webhook_token`** (required in production — register the same token in NextSMS as `Authorization: Bearer <token>`). Optionally restrict by `webhook_ips`.
 5. **Settings → Loan reminders** — set the reminder recipient MSISDN.
 6. **Settings → Digest recipients** — comma-separated emails for the monthly digest.
+
+### 7. Security headers & HTTPS
+
+The app emits `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy` via `App\Http\Middleware\SecurityHeaders` on every response. HSTS is only emitted when the request is over HTTPS or `APP_ENV=production`. Make sure your reverse proxy terminates TLS and forwards `X-Forwarded-Proto` so Laravel knows the request is secure.
+
+### 8. Error tracking with Sentry (recommended)
+
+Production exceptions land in `storage/logs/critical-YYYY-MM-DD.log` and (if `LOG_CRITICAL_SLACK_URL` is set) a Slack channel. For real-time alerting + stack-trace context, plug in Sentry:
+
+```bash
+composer require sentry/sentry-laravel
+php artisan sentry:publish --dsn=https://<key>@oXXXXX.ingest.sentry.io/<project>
+```
+
+Then set in `.env`:
+
+```
+SENTRY_LARAVEL_DSN=https://<key>@oXXXXX.ingest.sentry.io/<project>
+SENTRY_TRACES_SAMPLE_RATE=0.1
+SENTRY_SEND_DEFAULT_PII=false
+```
+
+`bootstrap/app.php` auto-detects the SDK — no further wiring needed. Without it, the existing critical-log channel keeps working unchanged.
 
 ---
 

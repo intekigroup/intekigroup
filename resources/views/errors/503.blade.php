@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('title', 'Maintenance')
+@section('code', '503')
+@section('heading', 'We are upgrading the system')
+@section('message', 'Inteki Central OS is briefly down for maintenance. We will be back shortly.')

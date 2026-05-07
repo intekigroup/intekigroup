@@ -102,7 +102,7 @@ class VatReportService
             })
             ->when($brandId, fn ($q, $b) => $q->where('brand_id', $b))
             ->select(
-                DB::raw("DATE_FORMAT(invoice_date, '%Y-%m') as month"),
+                $this->monthSelect('invoice_date', 'month'),
                 DB::raw('SUM(tax_total) as output_vat'))
             ->groupBy('month')->orderBy('month')->get();
 
@@ -113,5 +113,15 @@ class VatReportService
             'totals'  => $totals,
             'monthly' => $monthly,
         ];
+    }
+
+    private function monthSelect(string $column, string $alias): \Illuminate\Contracts\Database\Query\Expression
+    {
+        $wrapped = DB::getQueryGrammar()->wrap($column);
+        $expr = DB::connection()->getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', {$wrapped})"
+            : "DATE_FORMAT({$wrapped}, '%Y-%m')";
+
+        return DB::raw("{$expr} as {$alias}");
     }
 }

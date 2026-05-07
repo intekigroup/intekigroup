@@ -1,5 +1,3 @@
-@props(['from', 'to'])
-
 <form method="GET" class="card card-pad mb-5 grid grid-cols-1 sm:grid-cols-12 gap-3">
     <div class="sm:col-span-4">
         <label class="text-xs text-slate-500">From</label>

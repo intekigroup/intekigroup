@@ -53,7 +53,7 @@ class PnLService
             ->whereNotIn('status', ['cancelled','refunded','written_off','converted'])
             ->whereBetween('invoice_date', [$from->toDateString(), $to->toDateString()])
             ->when($brandId, fn ($q) => $q->where('brand_id', $brandId))
-            ->select(DB::raw("DATE_FORMAT(invoice_date, '%Y-%m') as ym"), DB::raw('SUM(grand_total) as total'))
+            ->select($this->monthSelect('invoice_date', 'ym'), DB::raw('SUM(grand_total) as total'))
             ->groupBy('ym')->get();
         $revenueByMonth = $bucket('total', $revRows, 'ym');
 
@@ -64,7 +64,7 @@ class PnLService
             ->whereNotIn('expenses.expense_type', ['recurring']) // recurring is allocation, captured directly
             ->when($brandId, fn ($q) => $q->where('expenses.brand_id', $brandId))
             ->select(
-                DB::raw("DATE_FORMAT(expenses.expense_date, '%Y-%m') as ym"),
+                $this->monthSelect('expenses.expense_date', 'ym'),
                 DB::raw("COALESCE(expense_categories.`group`, 'uncategorised') as cat_group"),
                 DB::raw('SUM(expenses.amount) as total'),
             )
@@ -78,7 +78,7 @@ class PnLService
         $payrollRows = PayrollRun::query()
             ->whereBetween('period_month', [$from->toDateString(), $to->toDateString()])
             ->when($brandId, fn ($q) => $q->where('brand_id', $brandId))
-            ->select(DB::raw("DATE_FORMAT(period_month, '%Y-%m') as ym"), DB::raw('SUM(net_total) as total'))
+            ->select($this->monthSelect('period_month', 'ym'), DB::raw('SUM(net_total) as total'))
             ->groupBy('ym')->get();
         $payrollByMonth = $bucket('total', $payrollRows, 'ym');
 
@@ -88,7 +88,7 @@ class PnLService
             ->whereHas('loan', function ($q) use ($brandId) {
                 if ($brandId) $q->where('brand_id', $brandId);
             })
-            ->select(DB::raw("DATE_FORMAT(payment_date, '%Y-%m') as ym"), DB::raw('SUM(interest_paid) as total'))
+            ->select($this->monthSelect('payment_date', 'ym'), DB::raw('SUM(interest_paid) as total'))
             ->groupBy('ym')->get();
         $loanInterestByMonth = $bucket('total', $loanRows, 'ym');
 
@@ -169,5 +169,15 @@ class PnLService
         $out = [];
         foreach ($monthKeys as $ym) $out[$ym] = (float) ($sparse[$ym] ?? 0);
         return $out;
+    }
+
+    private function monthSelect(string $column, string $alias): \Illuminate\Contracts\Database\Query\Expression
+    {
+        $wrapped = DB::getQueryGrammar()->wrap($column);
+        $expr = DB::connection()->getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', {$wrapped})"
+            : "DATE_FORMAT({$wrapped}, '%Y-%m')";
+
+        return DB::raw("{$expr} as {$alias}");
     }
 }

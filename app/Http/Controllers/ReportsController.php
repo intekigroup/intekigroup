@@ -57,7 +57,7 @@ class ReportsController extends Controller
         $monthly = Invoice::query()
             ->whereBetween('invoice_date', [$from, $to])
             ->select(
-                DB::raw("DATE_FORMAT(invoice_date, '%Y-%m') as month"),
+                $this->monthSelect('invoice_date', 'month'),
                 DB::raw('SUM(grand_total) as invoiced'),
                 DB::raw('SUM(paid_total) as paid'),
             )
@@ -177,7 +177,7 @@ class ReportsController extends Controller
         $byMonth = PayrollRun::query()
             ->whereBetween('period_month', [$from, $to])
             ->select(
-                DB::raw("DATE_FORMAT(period_month, '%Y-%m') as month"),
+                $this->monthSelect('period_month', 'month'),
                 DB::raw('SUM(gross_total) as gross'),
                 DB::raw('SUM(deduction_total) as deductions'),
                 DB::raw('SUM(net_total) as net'),
@@ -476,7 +476,7 @@ class ReportsController extends Controller
         $monthly = Invoice::query()
             ->whereBetween('invoice_date', [$from, $to])
             ->select(
-                DB::raw("DATE_FORMAT(invoice_date, '%Y-%m') as month"),
+                $this->monthSelect('invoice_date', 'month'),
                 DB::raw('SUM(grand_total) as invoiced'),
                 DB::raw('SUM(paid_total) as paid'),
             )
@@ -701,5 +701,15 @@ class ReportsController extends Controller
         $from = $request->query('from') ?: Carbon::today()->startOfMonth()->subMonths(2)->toDateString();
         $to   = $request->query('to')   ?: Carbon::today()->toDateString();
         return [$from, $to];
+    }
+
+    private function monthSelect(string $column, string $alias): \Illuminate\Contracts\Database\Query\Expression
+    {
+        $wrapped = DB::getQueryGrammar()->wrap($column);
+        $expr = DB::connection()->getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', {$wrapped})"
+            : "DATE_FORMAT({$wrapped}, '%Y-%m')";
+
+        return DB::raw("{$expr} as {$alias}");
     }
 }
